@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Hls from 'hls.js'
-import { MapPin, Calendar, Info, Video } from 'lucide-react'
+import { MapPin, Calendar, Video } from 'lucide-react'
 import { LogPanel } from '@/components/log-panel'
 
 // ─── Theme tokens (light / dark) ──────────────────────────────────────────────
@@ -326,7 +326,6 @@ function BitHeader({ now, weather, airQuality }: {
 function CctvView({ url }: { url: string | null }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [connected, setConnected] = useState(false)
-  const [boxHeight, setBoxHeight] = useState(456)
 
   const src = url ? (url.endsWith('.m3u8') ? url : url.replace(/\/?$/, '/') + 'index.m3u8') : ''
 
@@ -337,13 +336,6 @@ function CctvView({ url }: { url: string | null }) {
     let hls: Hls | null = null
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     let cancelled = false
-
-    const onMeta = () => {
-      if (video.videoWidth && video.videoHeight) {
-        setBoxHeight(Math.round(1000 * video.videoHeight / video.videoWidth))
-      }
-    }
-    video.addEventListener('loadedmetadata', onMeta)
 
     const start = () => {
       if (cancelled) return
@@ -374,7 +366,6 @@ function CctvView({ url }: { url: string | null }) {
       cancelled = true
       if (retryTimer) clearTimeout(retryTimer)
       hls?.destroy()
-      video.removeEventListener('loadedmetadata', onMeta)
     }
   }, [src])
 
@@ -383,7 +374,7 @@ function CctvView({ url }: { url: string | null }) {
       className="shrink-0 mx-auto rounded-[14px] overflow-hidden relative shadow-sm"
       style={{
         width: '1000px',
-        height: `${boxHeight}px`,
+        height: '392px', // 1920 안에 하단 자막 띠(64px)를 넣기 위해 고정 (영상은 object-cover)
         background: '#dfe3ee',
       }}
     >
@@ -799,34 +790,46 @@ function PromoArea({ scenario }: { scenario: PromoScenario | null }) {
 }
 
 // ─── Footer Ticker ────────────────────────────────────────────────────────────
-const NOTICES = [
-  '버스 도착 정보는 실제와 다를 수 있습니다.',
-  '버스 내에서는 뛰지 마시고 안전하게 이용해 주세요.',
-  '노약자석은 노인·임산부·장애인을 위한 자리입니다.',
-  '버스를 기다리실 때는 차도에서 한 걸음 물러서 주세요.',
-  '기상 악화 시 버스 운행 지연이 발생할 수 있습니다.',
-]
+// 화면 맨 아래 64px 검은 띠. tickerText를 줄바꿈으로 나눠 이어 붙이고,
+// 같은 묶음 두 벌을 -50%까지 이동해 끊김 없이 반복. 속도는 글자 길이와 무관하게 고정.
+const TICKER_HEIGHT = 64
+const TICKER_SPEED = 100 // px/s (1080 기준)
+const TICKER_SEP = '\u00A0\u00A0\u00A0·\u00A0\u00A0\u00A0'
 
 function FooterTicker({ tickerText }: { tickerText: string | null }) {
-  const th = T()
-  const messages = tickerText ? [tickerText] : NOTICES
-  const fullText = messages.join('     ·     ')
+  const lines = (tickerText ?? '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+  const text = lines.join(TICKER_SEP)
+  const setRef = useRef<HTMLSpanElement>(null)
+  const [reps, setReps] = useState(1)
+  const [dur, setDur] = useState(0)
+
+  useEffect(() => {
+    const el = setRef.current
+    if (!el || !text) return
+    const measure = () => {
+      const w = el.offsetWidth
+      if (!w) return
+      // 한 벌(= text를 reps번 반복)이 화면 폭보다 짧으면 두 벌 사이에 빈틈이 보이므로 반복해 채움
+      const need = Math.max(1, Math.ceil(1080 / (w / reps)))
+      if (need !== reps) setReps(need)
+      else setDur(w / TICKER_SPEED)
+    }
+    measure()
+    const ro = new ResizeObserver(measure) // 웹폰트 로드 후 폭 변화 반영
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [text, reps])
+
+  const unit = Array.from({ length: reps }, () => text).join(TICKER_SEP) + TICKER_SEP
 
   return (
-    <footer
-      className="shrink-0 flex items-stretch rounded-2xl overflow-hidden border shadow-sm"
-      style={{ margin: '0 32px 16px', borderColor: th.border, minHeight: '5vh' }}
-    >
-      <div className="flex items-center gap-2 px-5 shrink-0" style={{ background: th.footerBar, minWidth: '130px' }}>
-        <Info size={16} className="text-yellow-300 shrink-0" />
-        <span className="text-sm font-bold whitespace-nowrap" style={{ color: th.footerText }}>운행 정보</span>
-      </div>
-      <div className="flex-1 overflow-hidden flex items-center" style={{ background: th.footerScroll }}>
-        <div className="marquee-ticker whitespace-nowrap font-medium" style={{ fontSize: '0.95rem', color: th.footerText }}>
-          <span>{fullText}&emsp;&emsp;&emsp;&emsp;</span>
-          <span>{fullText}&emsp;&emsp;&emsp;&emsp;</span>
+    <footer className="shrink-0 mt-auto overflow-hidden" style={{ width: '1080px', height: `${TICKER_HEIGHT}px`, background: '#000' }}>
+      {text && (
+        <div key={text} className="ticker-track" style={dur ? { animationDuration: `${dur}s` } : { animationPlayState: 'paused' }}>
+          <span ref={setRef}>{unit}</span>
+          <span aria-hidden>{unit}</span>
         </div>
-      </div>
+      )}
     </footer>
   )
 }
@@ -1062,6 +1065,9 @@ export default function Home() {
       >
         <PromoArea scenario={promoScenario} />
       </div>
+
+      {/* 6. 하단 줄 자막 */}
+      <FooterTicker tickerText={tickerText} />
 
       {/* LogPanel은 디버깅 오버레이로 하단에 오버레이 배치 */}
       <LogPanel />

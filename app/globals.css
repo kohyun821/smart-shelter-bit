@@ -109,15 +109,22 @@ html {
   font-size: 19.2px; /* 16px × 1.2 — 전체 텍스트 1.2배 확대 */
 }
 
-/* ─── BIT marquee ticker ──────────────────────────────────────────────────── */
-@keyframes marquee {
-  from { transform: translateX(0); }
-  to   { transform: translateX(-50%); }
+/* ─── BIT 하단 줄 자막 (duration은 page.tsx에서 텍스트 폭/속도로 계산) ────── */
+@keyframes ticker-loop {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
 }
 
-.marquee-ticker {
+.ticker-track {
   display: inline-flex;
-  animation: marquee 45s linear infinite;
+  height: 100%;
+  align-items: center;
+  white-space: nowrap;
+  color: #fff;
+  font-size: 32px;
+  font-weight: 700;
+  animation: ticker-loop 30s linear infinite;
+  will-change: transform;
 }
 
 /* ─── shadcn/ui CSS variable overrides for BIT palette ───────────────────── */
